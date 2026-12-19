@@ -6,9 +6,45 @@ class Store extends EventTarget {
   constructor() {
     super();
     this.db = this.load();
+    this.ensure();
     this.mergeDuplicates();
     this.rollWeek();
     this.save();
+  }
+
+  static STAFF = ['عبدالامير محمد شويع', 'شاكر ناصر صالح', 'ستار بلعوط عطوان', 'حسن جمعه عبدالحسين', 'كاظم رسن مهبش', 'ليث فيصل غازي', 'نجلاء محمد عبدالحسن',
+    'صباح نوري جبر', 'ثائر جبار مفتن', 'هدى عويد محيسن', 'علي كاظم جاسم', 'حسين يعقوب يوسف', 'حامد ستار حليم', 'قاسم جاسب جعفر', 'فراس عبدالجبار عبعوب'];
+  ensure() {
+    if (!Array.isArray(this.db.staff)) this.db.staff = Store.STAFF.map((name, i) => ({ id: i + 1, name }));
+    if (!this.db.committees) this.db.committees = {};
+  }
+
+  /* الموظفون */
+  get staff() { return this.db.staff; }
+  addStaff(name) {
+    const id = this.db.staff.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    const x = { id, name: name.trim() }; this.db.staff.push(x); this.emit(); return x;
+  }
+  updateStaff(id, name) { const x = this.db.staff.find(s => s.id === id); if (x) { x.name = name.trim(); this.emit(); } }
+  removeStaff(id) { this.db.staff = this.db.staff.filter(s => s.id !== id); this.emit(); }
+
+  /* اللجنة: رئيس وأعضاء لكل مركز، تبقى حتى نهاية الرحلة */
+  committee(center) { return this.db.committees[center] || null; }
+  setCommittee(center, headId, memberIds) {
+    const nm = id => (this.db.staff.find(s => s.id === id) || {}).name || '';
+    this.db.committees[center] = { head: { id: headId, name: nm(headId) }, members: memberIds.map(id => ({ id, name: nm(id) })) };
+    this.emit();
+  }
+  committeeSnap(center) {
+    const c = this.committee(center);
+    return c ? { head: c.head.name, members: c.members.map(m => m.name) } : null;
+  }
+  /* عدد الوكلاء بحسب نوع الوكالة (للمركز، أو الكل إن لم يُحدد) */
+  kindCounts(center = null) {
+    const list = center == null ? this.db.agents : this.agentsOf(center);
+    const has = (a, k) => (a.agencies || []).some(x => x.kind === k);
+    return { food: list.filter(a => has(a, 'food')).length, flour: list.filter(a => has(a, 'flour')).length,
+      both: list.filter(a => has(a, 'food') && has(a, 'flour')).length, total: list.length };
   }
 
   /* دمج الوكلاء المتطابقين بالاسم تماماً داخل المركز الواحد في وكيل واحد بوكالتين */
@@ -42,6 +78,7 @@ class Store extends EventTarget {
     if (this.db.week === cur) return false;
     const had = this.db.week;
     this.db.week = cur;
+    if (had) this.db.committees = {};
     if (!had) return false;
     let n = 0;
     for (const c of this.db.centers) {
@@ -136,7 +173,7 @@ class Store extends EventTarget {
   importData(obj) {
     const d = obj && obj.app === 'maysan-agents' ? obj.data : null;
     if (!d || !Array.isArray(d.agents) || !Array.isArray(d.centers) || !Array.isArray(d.violations) || !Array.isArray(d.trips) || !d.visits || !d.seq) return false;
-    this.db = Store.migrate(d); this.emit(); return true;
+    this.db = Store.migrate(d); this.ensure(); this.emit(); return true;
   }
 
   /* المخالفات */
@@ -157,7 +194,7 @@ class Store extends EventTarget {
   markVisit(agentId, violIds = [], form = null) {
     const a = this.agent(agentId);
     if (!this.db.tripStart[a.center]) this.db.tripStart[a.center] = Date.now();
-    this.db.visits[agentId] = { at: Date.now(), violIds, form };
+    this.db.visits[agentId] = { at: Date.now(), violIds, form, committee: this.committeeSnap(a.center) };
     this.rememberBranch(a.center, form);
     this.emit();
   }
@@ -194,14 +231,14 @@ class Store extends EventTarget {
     const trip = { id: this.db.seq.trip++, center: String(center), at: Date.now(), startedAt: start, total: list.length, violated: bad, score, rows };
     this.db.trips.push(trip);
     list.forEach(a => delete this.db.visits[a.id]);
-    delete this.db.tripStart[center];
+    delete this.db.tripStart[center]; delete this.db.committees[center];
     this.emit();
     return trip;
   }
   /* سطر تقرير لوكيل: تاريخ الزيارة الحالية ومخالفاتها */
   visitRow(a) {
     const v = this.db.visits[a.id];
-    return { agentId: a.id, name: a.name, notes: a.notes || '', at: v ? v.at : null, form: v ? (v.form || null) : null,
+    return { agentId: a.id, name: a.name, notes: a.notes || '', at: v ? v.at : null, form: v ? (v.form || null) : null, committee: v ? (v.committee || null) : null,
       viols: v ? v.violIds.map(id => this.violation(id)).filter(Boolean).map(x => ({ type: x.type, at: x.at })) : [] };
   }
   visitedRows(center) { return this.agentsOf(center).filter(a => this.db.visits[a.id]).map(a => this.visitRow(a)); }

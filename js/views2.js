@@ -164,3 +164,74 @@ class SettingsView extends View {
     Toast.show('تم تصدير ملف إكسل');
   }
 }
+
+/* ===== اختيار اللجنة: رئيس + عدد أعضاء يحدده المستخدم ===== */
+class CommitteeEditor {
+  constructor(store, cur, { ok = 'حفظ', onSave }) {
+    this.s = store; this.onSave = onSave;
+    const has = id => store.staff.some(x => x.id === id);
+    this.head = cur && has(cur.head.id) ? cur.head.id : '';
+    this.members = cur ? cur.members.map(m => has(m.id) ? m.id : '') : ['', ''];
+    this.el = h('div', { class: 'committee' });
+    this.ok = ok; this.paint();
+  }
+  opts(sel, used) {
+    return `<option value="">- اختر -</option>` + this.s.staff.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''} ${used.includes(x.id) && x.id !== sel ? 'disabled' : ''}>${esc(x.name)}</option>`).join('');
+  }
+  paint() {
+    const max = Math.max(0, Math.min(10, this.s.staff.length - 1)), used = [this.head, ...this.members].filter(Boolean);
+    this.el.innerHTML = `
+      <label class="field"><span>رئيس اللجنة</span><span class="select"><select data-k="head">${this.opts(this.head, used)}</select></span></label>
+      <div class="field"><span>عدد الأعضاء</span>
+        <div class="stepper"><button type="button" data-st="-1" aria-label="إنقاص" ${this.members.length <= 0 ? 'disabled' : ''}>−</button><output>${this.members.length}</output><button type="button" data-st="1" aria-label="زيادة" ${this.members.length >= max ? 'disabled' : ''}>+</button></div></div>
+      ${this.members.map((m, i) => `<label class="field"><span>العضو ${i + 1}</span><span class="select"><select data-k="m" data-i="${i}">${this.opts(m, used)}</select></span></label>`).join('')}
+      <p class="muted com-hint">${this.s.staff.length ? '' : 'لا يوجد موظفون. أضفهم من تبويب «الموظفون».'}</p>
+      <button type="button" class="btn primary wide" data-a="ok">${this.ok}</button>`;
+    this.el.onchange = e => {
+      const t = e.target; if (t.dataset.k === 'head') this.head = +t.value || '';
+      else if (t.dataset.k === 'm') this.members[+t.dataset.i] = +t.value || '';
+      this.paint();
+    };
+    this.el.onclick = e => {
+      const st = e.target.closest('[data-st]');
+      if (st) { const d = +st.dataset.st; if (d > 0) this.members.push(''); else this.members.pop(); this.paint(); return; }
+      if (e.target.closest('[data-a=ok]')) this.save();
+    };
+  }
+  save() {
+    if (!this.head) return Toast.show('اختر رئيس اللجنة', 'error');
+    if (this.members.some(m => !m)) return Toast.show('اختر جميع الأعضاء أو أنقص العدد', 'error');
+    this.onSave(this.head, this.members.slice());
+  }
+}
+
+/* ===== الموظفون ===== */
+class StaffView extends View {
+  render() {
+    const s = this.store, el = h('section', { class: 'staff' });
+    el.append(this.header('الموظفون'));
+    const inp = h('input', { type: 'text', placeholder: 'اسم موظف جديد', 'aria-label': 'اسم موظف جديد' });
+    const add = h('button', { class: 'btn primary', type: 'button' }, h('span', { html: Icons.get('plus') }), 'إضافة');
+    const list = h('div', { class: 'srows' });
+    const paint = () => {
+      list.innerHTML = '';
+      if (!s.staff.length) list.append(h('p', { class: 'muted empty' }, 'لا يوجد موظفون. أضف أول موظف.'));
+      s.staff.forEach(x => {
+        const r = h('div', { class: 'srow' }, h('span', { class: 'sav', 'aria-hidden': 'true' }, x.name.trim().charAt(0)), h('strong', {}, x.name),
+          h('button', { class: 'icon-btn', 'aria-label': 'تعديل', html: Icons.get('pencil'), onclick: async () => {
+            const v = await Dialog.prompt({ title: 'تعديل اسم الموظف', value: x.name });
+            if (v) { s.updateStaff(x.id, v); paint(); Toast.show('تم التعديل'); }
+          } }),
+          h('button', { class: 'icon-btn', 'aria-label': 'حذف', html: Icons.get('trash'), onclick: async () => {
+            if (await Dialog.confirm({ title: 'حذف الموظف؟', text: `سيُحذف "${x.name}" من الخيارات. الاستمارات السابقة تحتفظ باسمه.`, ok: 'حذف', danger: true })) { s.removeStaff(x.id); paint(); Toast.show('تم الحذف'); }
+          } }));
+        list.append(r);
+      });
+    };
+    const doAdd = () => { const v = inp.value.trim(); if (!v) return; s.addStaff(v); inp.value = ''; paint(); };
+    add.addEventListener('click', doAdd); inp.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
+    el.append(h('div', { class: 'sadd' }, inp, add), h('p', { class: 'muted' }, `${s.staff.length} موظف، يظهرون كخيارات لرئيس اللجنة وأعضائها.`), list);
+    paint();
+    return el;
+  }
+}

@@ -4,12 +4,13 @@ class App {
   static ROUTES = {
     home: HomeView, agents: AgentsView, add: AddAgentView,
     visits: VisitsPickView, run: VisitsRunView, violations: ViolationsView,
-    trips: TripsView, stats: StatsView, settings: SettingsView
+    trips: TripsView, stats: StatsView, settings: SettingsView, staff: StaffView
   };
   static TABS = [
     { id: 'home', label: 'الرئيسية', icon: 'home', href: '#/home' },
     { id: 'agents', label: 'الوكلاء', icon: 'users', href: '#/agents' },
     { id: 'visits', label: 'زيارات', icon: 'route', href: '#/visits' },
+    { id: 'staff', label: 'الموظفون', icon: 'badge', href: '#/staff' },
     { id: 'violations', label: 'مخالفات', icon: 'alert', href: '#/violations' }
   ];
 

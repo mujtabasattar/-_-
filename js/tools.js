@@ -1,6 +1,7 @@
 'use strict';
 /* ---------- أدوات مساعدة: الدخول، الملفات، الموقع، الصور، إكسل ---------- */
 Object.assign(Icons.p, {
+  badge: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16.5c.5-2 2-3 3.500-3s3 1 3.500 3M15 9.500h3M15 13h3"/>',
   camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   pin: '<path d="M12 21s6.500-5.800 6.500-11a6.500 6.500 0 0 0-13 0c0 5.200 6.500 11 6.500 11Z"/><circle cx="12" cy="10" r="2.300"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
@@ -193,7 +194,7 @@ class Printer {
   /* يوجّه الطلب: جدول ملخص، استمارات مملوءة، أو استمارة فارغة */
   static dispatch(o, ctx) {
     if (o.mode === 'forms') {
-      const items = ctx.rows.filter(r => r.form).map(r => ({ form: r.form, at: r.at, viols: r.viols }));
+      const items = ctx.rows.filter(r => r.form).map(r => ({ form: r.form, at: r.at, viols: r.viols, committee: r.committee }));
       if (!items.length) return Toast.show('لا توجد استمارة محفوظة لهذه الزيارات', 'error');
       return Printer.forms(items);
     }

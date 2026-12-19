@@ -133,6 +133,7 @@ class HomeView extends View {
   render() {
     const s = this.store, el = h('section', { class: 'home' });
     const last = s.lastTrip;
+    const kc = s.kindCounts();
     const inProg = s.centers.map(c => ({ c, p: s.progress(c.no) })).filter(x => x.p.done > 0);
     el.innerHTML = `
       <header class="hello">
@@ -144,6 +145,11 @@ class HomeView extends View {
         <div><dt>الوكلاء</dt><dd>${s.agents.length}</dd></div>
         <div><dt>المراكز</dt><dd>${s.centers.length}</dd></div>
         <div><dt>المخالفات</dt><dd>${s.violations.length}</dd></div>
+      </dl>
+      <dl class="facts k3">
+        <div><dt>وكلاء الغذائية</dt><dd>${kc.food}</dd></div>
+        <div><dt>وكلاء الطحين</dt><dd>${kc.flour}</dd></div>
+        <div><dt>بوكالتين</dt><dd>${kc.both}</dd></div>
       </dl>
       <a class="tile hero-tile" href="#/visits">
         <span class="tile-ic">${Icons.get('route')}</span>
@@ -512,6 +518,22 @@ class VisitsRunView extends View {
       if (o) Printer.dispatch(o, { title: 'تقرير زيارة وكلاء التموين', subtitle: `مركز تموين ${s.centerName(center)} - ${center}`, rows });
     };
     $('[data-act=print]', el).addEventListener('click', this.printVisited);
+    const kc = s.kindCounts(center);
+    el.insertAdjacentHTML('beforeend', `
+      <dl class="facts k3 sm"><div><dt>وكلاء الغذائية</dt><dd>${kc.food}</dd></div><div><dt>وكلاء الطحين</dt><dd>${kc.flour}</dd></div><div><dt>بوكالتين</dt><dd>${kc.both}</dd></div></dl>`);
+    const com = s.committee(center);
+    if (!com) {
+      this.el = el;
+      el.append(h('div', { class: 'com-box' }, h('h2', { class: 'sub' }, 'اختيار اللجنة'),
+        h('p', { class: 'muted' }, 'اختر رئيس اللجنة والأعضاء قبل بدء زيارة الوكلاء.'),
+        new CommitteeEditor(s, null, { ok: 'بدء الزيارات', onSave: (hd, ms) => { s.setCommittee(center, hd, ms); this.app.go(location.hash); } }).el));
+      return el;
+    }
+    el.insertAdjacentHTML('beforeend', `<button class="com-sum" type="button"><span class="ic-w">${Icons.get('badge')}</span><span><strong>رئيس اللجنة: ${esc(com.head.name)}</strong><small>${com.members.length ? 'الأعضاء: ' + esc(com.members.map(m => m.name).join('، ')) : 'بدون أعضاء'}</small></span><span class="ic-w">${Icons.get('pencil')}</span></button>`);
+    $('.com-sum', el).addEventListener('click', () => {
+      const ed = new CommitteeEditor(s, com, { ok: 'حفظ اللجنة', onSave: (hd, ms) => { s.setCommittee(center, hd, ms); m.close(); this.app.go(location.hash); } });
+      const m = Modal.open(h('div', { class: 'dlg' }, h('h2', {}, 'تعديل اللجنة'), ed.el), { variant: 'sheet' });
+    });
     el.insertAdjacentHTML('beforeend', `
       <div class="progress"><div class="bar"><i></i></div><span class="ptxt"></span></div>
       <button class="btn print-all wide" hidden></button>

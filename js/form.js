@@ -28,7 +28,7 @@ class FormSpec {
       kinds, families: '', persons: '', famFood: '', famFlour: '',
       checks: FormSpec.CHECKS.map(() => ({ v: null, note: '' })),
       mills: [{ name: '', received: '', remaining: '', produced: '', supplied: '' }],
-      food: FormSpec.FOOD.map(() => ({ q: null, note: '' })),
+      food: FormSpec.FOOD.map(() => ({ r: null, q: null, note: '' })), flourRecv: null,
       other: ''
     };
   }
@@ -37,7 +37,8 @@ class FormSpec {
   static problems(f) {
     if (!f) return 0;
     let n = f.checks.filter((c, i) => c.v === (i === FormSpec.INVERTED ? 'yes' : 'no')).length;
-    if (f.kinds.includes('food')) n += f.food.filter(x => x.q === 'bad').length;
+    if (f.kinds.includes('food')) n += f.food.filter(x => x.r === 'no' || x.q === 'bad').length;
+    if (f.kinds.includes('flour') && f.flourRecv === 'no') n++;
     return n;
   }
 }
@@ -47,8 +48,10 @@ class VisitForm {
     const store = app.store;
     const f = form ? JSON.parse(JSON.stringify(form)) : FormSpec.blank(store, a);
     const root = h('div', { class: 'vform' });
+    f.food.forEach(x => { if (x.r === undefined) x.r = x.q ? 'yes' : null; });
+    if (f.flourRecv === undefined) f.flourRecv = null;
 
-    const seg = (g, i, v, opts) => `<div class="seg" data-g="${g}" data-i="${i}">${opts.map(([val, label, cls]) =>
+    const seg = (g, i, v, opts, k = '') => `<div class="seg" data-g="${g}" data-i="${i}" data-k="${k}">${opts.map(([val, label, cls]) =>
       `<button type="button" class="seg-b ${cls} ${v === val ? 'on' : ''}" data-v="${val}">${label}</button>`).join('')}</div>`;
     const fld = (key, label, extra = '') => `<label class="field"><span>${label}</span><input data-f="${key}" value="${esc(f[key])}" ${extra}></label>`;
 
@@ -61,7 +64,8 @@ class VisitForm {
     const food = FormSpec.FOOD.map((q, i) => {
       const c = f.food[i];
       return `<div class="chk" data-g="food" data-i="${i}"><p class="q">${esc(q)}</p>
-        ${seg('food', i, c.q, [['good', 'جيدة', 'pos'], ['bad', 'غير جيدة', 'neg']])}
+        ${seg('food', i, c.r, [['yes', 'مستلمة', 'pos'], ['no', 'غير مستلمة', 'neg']], 'r')}
+        <div class="qwrap" ${c.r === 'yes' ? '' : 'hidden'}><p class="q2">الجودة</p>${seg('food', i, c.q, [['good', 'جيدة', 'pos'], ['bad', 'غير جيدة', 'neg']], 'q')}</div>
         <input class="note" data-g="food" data-i="${i}" value="${esc(c.note)}" placeholder="ملاحظة (اختياري)"></div>`;
     }).join('');
 
@@ -79,8 +83,10 @@ class VisitForm {
       </section>
       <section class="vf-sec"><div class="vf-h"><h3>البيانات الخاصة بمحل الوكالة (غ + ط)</h3><button type="button" class="btn ghost sm" data-a="allyes">الكل نعم</button></div>
         <p class="muted vf-hint">البند الأخير: «نعم» تعني أن الوكيل يتقاضى مبالغ، وتُحتسب سلبية.</p>${checks}</section>
-      <section class="vf-sec" data-sec="food"><div class="vf-h"><h3>جودة المواد الغذائية</h3><button type="button" class="btn ghost sm" data-a="allgood">الكل جيدة</button></div>${food}</section>
-      <section class="vf-sec" data-sec="flour"><h3>الطحين</h3><div class="mills"></div>
+      <section class="vf-sec" data-sec="food"><div class="vf-h"><h3>استلام المواد الغذائية وجودتها</h3><button type="button" class="btn ghost sm" data-a="allgood">الكل مستلمة وجيدة</button></div>${food}</section>
+      <section class="vf-sec" data-sec="flour"><h3>الطحين</h3>
+        <div class="chk" data-g="flour"><p class="q">استلام الطحين</p>${seg('flour', 0, f.flourRecv, [['yes', 'مستلم', 'pos'], ['no', 'غير مستلم', 'neg']], 'f')}</div>
+        <div class="mills"></div>
         <button type="button" class="btn ghost sm" data-a="addmill">${Icons.get('plus')} إضافة مطحنة</button></section>
       <section class="vf-sec"><h3>ملاحظات أخرى</h3><textarea data-f="other" rows="3" placeholder="أي ملاحظات إضافية">${esc(f.other)}</textarea></section>
       <div class="vf-foot"><button type="button" class="btn primary wide" data-a="save">${edit ? 'حفظ التعديلات' : 'حفظ الاستمارة'}</button></div>`;
@@ -118,10 +124,11 @@ class VisitForm {
     root.addEventListener('click', e => {
       const sb = e.target.closest('.seg-b');
       if (sb) {
-        const seg = sb.parentElement, g = seg.dataset.g, i = +seg.dataset.i;
-        f[g][i][g === 'food' ? 'q' : 'v'] = sb.dataset.v;
-        $$('.seg-b', seg).forEach(x => x.classList.toggle('on', x === sb));
-        const row = seg.closest('.chk'); row.classList.remove('missing'); row.classList.add('answered');
+        const seg = sb.parentElement, g = seg.dataset.g, i = +seg.dataset.i, k = seg.dataset.k;
+        if (g === 'flour') f.flourRecv = sb.dataset.v;
+        else if (g === 'food') { f.food[i][k] = sb.dataset.v; if (k === 'r' && sb.dataset.v === 'no') f.food[i].q = null; }
+        else f[g][i].v = sb.dataset.v;
+        const row = seg.closest('.chk'); refreshRow(row);
         return;
       }
       const kb = e.target.closest('.ktog-b');
@@ -135,25 +142,31 @@ class VisitForm {
       const a2 = act.dataset.a;
       if (a2 === 'close') m.close();
       else if (a2 === 'allyes') { f.checks.forEach((c, i) => { if (i !== FormSpec.INVERTED) c.v = 'yes'; else if (!c.v) c.v = 'no'; }); refresh('checks'); }
-      else if (a2 === 'allgood') { f.food.forEach(c => { c.q = 'good'; }); refresh('food'); }
+      else if (a2 === 'allgood') { f.food.forEach(c => { c.r = 'yes'; c.q = 'good'; }); refresh('food'); }
       else if (a2 === 'addmill') { f.mills.push({ name: '', received: '', remaining: '', produced: '', supplied: '' }); paintMills(); }
       else if (a2 === 'delmill') { f.mills.splice(+act.dataset.i, 1); paintMills(); }
       else if (a2 === 'save') save();
     });
-    const refresh = g => {
-      $$(`.chk[data-g=${g}]`, root).forEach(row => {
-        const c = f[g][+row.dataset.i], v = g === 'food' ? c.q : c.v;
-        $$('.seg-b', row).forEach(b => b.classList.toggle('on', b.dataset.v === v));
-        row.classList.toggle('answered', !!v); row.classList.remove('missing');
+    const refreshRow = row => {
+      const g = row.dataset.g, i = +row.dataset.i;
+      $$('.seg', row).forEach(sg => {
+        const k = sg.dataset.k;
+        const v = g === 'flour' ? f.flourRecv : g === 'food' ? f.food[i][k] : f.checks[i].v;
+        $$('.seg-b', sg).forEach(b => b.classList.toggle('on', b.dataset.v === v));
       });
+      if (g === 'food') { const c = f.food[i]; $('.qwrap', row).hidden = c.r !== 'yes'; row.classList.toggle('answered', c.r === 'no' || (c.r === 'yes' && !!c.q)); }
+      else row.classList.toggle('answered', !!(g === 'flour' ? f.flourRecv : f.checks[i].v));
+      row.classList.remove('missing');
     };
-    ['checks', 'food'].forEach(refresh);
+    const refresh = g => $$(`.chk[data-g=${g}]`, root).forEach(refreshRow);
+    ['checks', 'food', 'flour'].forEach(refresh);
 
     const save = () => {
       if (!f.name.trim()) return Toast.show('اكتب اسم الوكيل', 'error');
       const miss = [];
       $$('.chk[data-g=checks]', root).forEach(r => { if (!f.checks[+r.dataset.i].v) miss.push(r); });
-      if (f.kinds.includes('food')) $$('.chk[data-g=food]', root).forEach(r => { if (!f.food[+r.dataset.i].q) miss.push(r); });
+      if (f.kinds.includes('food')) $$('.chk[data-g=food]', root).forEach(r => { const c = f.food[+r.dataset.i]; if (!c.r || (c.r === 'yes' && !c.q)) miss.push(r); });
+      if (f.kinds.includes('flour') && !f.flourRecv) miss.push($('.chk[data-g=flour]', root));
       if (miss.length) {
         miss.forEach(r => r.classList.add('missing'));
         miss[0].scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
@@ -179,10 +192,12 @@ class FormPrint {
     const mark = (cond) => cond ? '<span class="tick">√</span>' : '';
     const checks = FormSpec.CHECKS.map((q, i) => `<tr><td class="q">${e(q)}</td><td class="yn">${mark(f.checks[i].v === 'yes')}</td><td class="yn">${mark(f.checks[i].v === 'no')}</td><td class="nt">${e(f.checks[i].note)}</td></tr>`).join('');
     const showFood = f.kinds.includes('food'), showFlour = f.kinds.includes('flour');
-    const mills = (f.mills.length ? f.mills : [{}]).map(m => `<tr><td>${e(m.name || '')}</td><td>${e(m.received || '')}</td><td>${e(m.remaining || '')}</td><td>${e(FormPrint.fmtDate(m.produced))}</td><td>${e(FormPrint.fmtDate(m.supplied))}</td></tr>`).join('');
-    const food = FormSpec.FOOD.map((n, i) => { const c = f.food[i]; return `<tr><td class="q">${e(n)}</td><td class="ql ${c.q === 'bad' ? 'bad' : ''}">${c.q === 'good' ? 'جيدة' : c.q === 'bad' ? 'غير جيدة' : ''}</td><td class="nt">${e(c.note)}</td></tr>`; }).join('');
+    const mills = (f.mills.length ? f.mills : [{}]).map(m => `<tr><td>${e(m.name || '')}</td><td>${e(m.received || '')}</td><td>${e(m.remaining || '')}</td><td>${e(FormPrint.fmtDate(m.produced))}</td><td>${e(FormPrint.fmtDate(m.supplied))}</td><td class="ql ${f.flourRecv === 'no' ? 'bad' : ''}">${f.flourRecv === 'yes' ? 'مستلم' : f.flourRecv === 'no' ? 'غير مستلم' : ''}</td></tr>`).join('');
+    const food = FormSpec.FOOD.map((n, i) => { const c = f.food[i]; return `<tr><td class="q">${e(n)}</td><td class="ql ${c.r === 'no' ? 'bad' : ''}">${c.r === 'yes' ? 'مستلمة' : c.r === 'no' ? 'غير مستلمة' : ''}</td><td class="ql ${c.q === 'bad' ? 'bad' : ''}">${c.q === 'good' ? 'جيدة' : c.q === 'bad' ? 'غير جيدة' : ''}</td><td class="nt">${e(c.note)}</td></tr>`; }).join('');
     const viol = (it.viols || []).length ? 'المخالفات المسجلة: ' + it.viols.map(v => v.type).join(' ؛ ') : '';
     const other = [f.other, viol].filter(Boolean).join('\n');
+    const c = it.committee, nm = t => t ? `<small>${e(t)}</small>` : '';
+    const sig = `<div>توقيع وختم الوكيل</div>` + (c ? [...c.members].reverse().map(m => `<div>عضو${nm(m)}</div>`).join('') : '<div>عضو</div><div>عضو</div>') + `<div>رئيس اللجنة${c ? nm(c.head) : ''}</div>`;
     return `<section class="page">
       <header class="hd">
         <div class="hr"><b>وزارة التجارة</b><br>دائرة الرقابة التجارية والمالية<br>شعبة رقابة الوكلاء<br>قسم رقابة الفروع / فرع رقابة ميسان<br><span class="dl" dir="ltr">${dateLine}</span></div>
@@ -195,10 +210,10 @@ class FormPrint {
       <table class="info"><tr><td class="w6"><b>الفرع التمويني :</b> ${e(f.branch)}</td><td class="w6"><b>المركز التمويني :</b> ${e(f.center)}</td></tr></table>
       <table class="info"><tr><td class="w3"><b>عدد العوائل الكلي :</b> ${e(f.families)}</td><td class="w3"><b>عدد الأفراد :</b> ${e(f.persons)}</td><td class="w3"><b>غذائية :</b> ${e(f.famFood)}</td><td class="w3"><b>طحين :</b> ${e(f.famFlour)}</td></tr></table>
       <table class="grid chk"><thead><tr><th>البيانات الخاصة بمحل الوكالة ( غ + ط )</th><th class="yn">نعم</th><th class="yn">كلا</th><th class="nt">الملاحظات</th></tr></thead><tbody>${checks}</tbody></table>
-      ${showFlour ? `<table class="grid mills"><thead><tr><th>اسم المطحنة</th><th>الكمية المستلمة</th><th>المتبقي</th><th>تاريخ الإنتاج</th><th>تاريخ التجهيز</th></tr></thead><tbody>${mills}</tbody></table>` : ''}
-      ${showFood ? `<table class="grid food"><thead><tr><th>المادة</th><th>الجودة</th><th>الملاحظات</th></tr></thead><tbody>${food}</tbody></table>` : ''}
+      ${showFlour ? `<table class="grid mills"><thead><tr><th>اسم المطحنة</th><th>الكمية المستلمة</th><th>المتبقي</th><th>تاريخ الإنتاج</th><th>تاريخ التجهيز</th><th>الاستلام</th></tr></thead><tbody>${mills}</tbody></table>` : ''}
+      ${showFood ? `<table class="grid food"><thead><tr><th>المادة</th><th>الاستلام</th><th>الجودة</th><th>الملاحظات</th></tr></thead><tbody>${food}</tbody></table>` : ''}
       <div class="other"><b>ملاحظات أخرى ....</b><div class="lines">${e(other)}</div></div>
-      <div class="sig"><div>توقيع وختم الوكيل</div><div>عضو</div><div>عضو</div><div>رئيس اللجنة</div></div>
+      <div class="sig">${sig}</div>
     </section>`;
   }
 
@@ -206,7 +221,7 @@ class FormPrint {
     const u = f => new URL(f, document.baseURI).href;
     return `@font-face{font-family:"Readex Pro";src:url(${u('fonts/readex-arabic.woff2')}) format("woff2");font-weight:100 700;unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
       @font-face{font-family:"Readex Pro";src:url(${u('fonts/readex-latin.woff2')}) format("woff2");font-weight:100 700;unicode-range:U+0000-00FF,U+2000-206F,U+2212,U+221A}
-      @page{size:A4;margin:10mm 11mm}
+      @page{size:A4;margin:8mm 11mm}
       *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       body{margin:0;font:400 9.6pt/1.5 "Readex Pro",Arial,Tahoma,sans-serif;color:#000}
       .page{page-break-after:always;padding-bottom:2mm}.page:last-child{page-break-after:auto}
@@ -217,18 +232,18 @@ class FormPrint {
       table{width:100%;border-collapse:collapse}
       td,th{border:1px solid #000;padding:3px 7px;vertical-align:middle}
       table.info{margin:0}.info+.info,.info+.grid{margin-top:-1px}
-      .info td{height:8mm}.w6{width:50%}.w3{width:25%}.info .w6:first-child:nth-last-child(3){width:50%}
-      table.grid{margin-top:10px}
+      .info td{height:7mm}.w6{width:50%}.w3{width:25%}.info .w6:first-child:nth-last-child(3){width:50%}
+      table.grid{margin-top:7px}
       th{background:#d9d9d9;font-weight:600;font-size:9.5pt;text-align:center}
       .chk th:first-child,.q{text-align:right}
-      .chk td{height:7.2mm;font-size:9.4pt}.yn{width:11mm;text-align:center}.nt{width:34%;font-size:9pt}
+      .chk td{height:6.3mm;font-size:9.4pt}.yn{width:11mm;text-align:center}.nt{width:34%;font-size:9pt}
       .tick{font:700 12pt/1 Arial,sans-serif}
-      .mills td{height:8mm;text-align:center}
-      .food{width:70%}.food td{height:6.8mm}.ql{width:22%;text-align:center;font-weight:600}.ql.bad{color:#b00020}
-      .other{margin-top:10px;border:1px solid #000;padding:5px 9px;min-height:28mm}
-      .lines{margin-top:4px;white-space:pre-wrap;min-height:19mm;line-height:7mm;background:repeating-linear-gradient(to bottom,transparent 0,transparent 6.4mm,#555 6.4mm,#555 6.7mm);background-size:100% 7mm}
-      .sig{display:flex;justify-content:space-between;margin-top:14mm;font-weight:600;font-size:10pt}
-      .sig div{min-width:30mm}`;
+      .mills td{height:7mm;text-align:center}
+      .food{width:88%}.food td{height:5.8mm}.ql{width:22%;text-align:center;font-weight:600}.ql.bad{color:#b00020}
+      .other{margin-top:10px;border:1px solid #000;padding:5px 9px;min-height:22mm}
+      .lines{margin-top:4px;white-space:pre-wrap;min-height:14mm;line-height:7mm;background:repeating-linear-gradient(to bottom,transparent 0,transparent 6.4mm,#555 6.4mm,#555 6.7mm);background-size:100% 7mm}
+      .sig{display:flex;justify-content:space-between;margin-top:9mm;font-weight:600;font-size:10pt}
+      .sig{flex-wrap:wrap;gap:6mm 4mm}.sig div{min-width:30mm;text-align:center}.sig small{display:block;font-weight:400;font-size:9pt;margin-top:1mm}`;
   }
 
   static html(items) {

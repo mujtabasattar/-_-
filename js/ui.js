@@ -60,6 +60,18 @@ class Modal {
 }
 
 class Dialog {
+  static prompt({ title, value = '', placeholder = '', ok = 'حفظ' }) {
+    return new Promise(res => {
+      let result = null;
+      const inp = h('input', { type: 'text', value, placeholder, 'aria-label': title });
+      const go = () => { if (inp.value.trim()) { result = inp.value.trim(); m.close(); } };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      const node = h('div', { class: 'dlg' }, h('h2', {}, title), h('label', { class: 'field' }, inp),
+        h('div', { class: 'dlg-actions' }, h('button', { class: 'btn primary', onclick: go }, ok), h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء')));
+      const m = Modal.open(node, { variant: 'dialog', onClose: () => res(result) });
+      setTimeout(() => { inp.focus(); inp.select(); }, 300);
+    });
+  }
   static confirm({ title, text = '', ok = 'تأكيد', cancel = 'إلغاء', danger = false }) {
     return new Promise(res => {
       let result = false;
