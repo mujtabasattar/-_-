@@ -306,7 +306,10 @@ class AgentModal {
         if (ok) { store.deleteAgent(id); Modal.closeAll(); Toast.show('تم حذف الوكيل'); }
       },
       onSave: d => {
-        store.updateAgent(id, d);
+        if (store.updateAgent(id, d) || !store.agent(id)) {
+          Modal.closeAll(); Toast.show('دُمج مع وكيل آخر بنفس الاسم، وصار له وكالتان');
+          return;
+        }
         title.textContent = d.name;
         editor.agent = store.agent(id);
         toggle(false);
@@ -502,14 +505,16 @@ class VisitsRunView extends View {
     this.center = center;
     const el = h('section', { class: 'visits-run' });
     el.append(this.header(s.centerName(center), { back: '#/visits', actions: `<button class="icon-btn" data-act="print" aria-label="طباعة تقرير الزيارات">${Icons.get('printer')}</button>` }));
-    $('[data-act=print]', el).addEventListener('click', async () => {
+    this.printVisited = async () => {
       const rows = s.visitedRows(center);
       if (!rows.length) return Toast.show('لا توجد زيارات لطباعتها بعد', 'error');
       const o = await Printer.ask({ forms: true });
       if (o) Printer.dispatch(o, { title: 'تقرير زيارة وكلاء التموين', subtitle: `مركز تموين ${s.centerName(center)} - ${center}`, rows });
-    });
+    };
+    $('[data-act=print]', el).addEventListener('click', this.printVisited);
     el.insertAdjacentHTML('beforeend', `
       <div class="progress"><div class="bar"><i></i></div><span class="ptxt"></span></div>
+      <button class="btn print-all wide" hidden></button>
       <div class="list"></div>
       <div class="finish-wrap" hidden><button class="btn finish wide">تمت الزيارة</button></div>`);
     this.list = $('.list', el);
@@ -586,6 +591,9 @@ class VisitsRunView extends View {
     const { total, done } = this.store.progress(this.center);
     $('.bar i', this.el).style.width = total ? `${done / total * 100}%` : '0%';
     $('.ptxt', this.el).textContent = `${done} من ${total}`;
+    const pa = $('.print-all', this.el);
+    pa.hidden = !done; pa.innerHTML = `${Icons.get('printer')} طباعة الوكلاء المزارين (${done})`;
+    if (!pa.onclick) pa.onclick = () => this.printVisited();
     const fw = $('.finish-wrap', this.el), all = total > 0 && done === total;
     if (all && fw.hidden) { fw.hidden = false; requestAnimationFrame(() => fw.classList.add('in')); }
     if (!all) { fw.classList.remove('in'); fw.hidden = true; }

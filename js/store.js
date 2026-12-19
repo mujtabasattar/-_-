@@ -6,7 +6,55 @@ class Store extends EventTarget {
   constructor() {
     super();
     this.db = this.load();
+    this.mergeDuplicates();
+    this.rollWeek();
     this.save();
+  }
+
+  /* دمج الوكلاء المتطابقين بالاسم تماماً داخل المركز الواحد في وكيل واحد بوكالتين */
+  mergeDuplicates() {
+    const by = new Map(), gone = new Set();
+    for (const a of this.db.agents) {
+      const k = a.center + '|' + Fmt.norm(a.name);
+      if (!by.has(k)) { by.set(k, a); continue; }
+      const keep = by.get(k);
+      for (const g of a.agencies || []) if (!keep.agencies.some(x => x.kind === g.kind && x.no === g.no)) keep.agencies.push(g);
+      if (!keep.address && a.address) keep.address = a.address;
+      if (!keep.phone && a.phone) keep.phone = a.phone;
+      if (!keep.loc && a.loc) keep.loc = a.loc;
+      if (a.notes && a.notes !== keep.notes) keep.notes = [keep.notes, a.notes].filter(Boolean).join(' | ');
+      this.db.violations.forEach(v => { if (v.agentId === a.id) v.agentId = keep.id; });
+      if (this.db.visits[a.id]) { if (!this.db.visits[keep.id]) this.db.visits[keep.id] = this.db.visits[a.id]; delete this.db.visits[a.id]; }
+      (this.db.trips || []).forEach(t => (t.rows || []).forEach(r => { if (r.agentId === a.id) r.agentId = keep.id; }));
+      gone.add(a.id);
+    }
+    if (gone.size) this.db.agents = this.db.agents.filter(a => !gone.has(a.id));
+    return gone.size;
+  }
+
+  /* أسبوع جديد (يبدأ الأحد): تُؤرشف الزيارات غير المنتهية في السجل وتبدأ الزيارات من جديد */
+  static weekKey(ts = Date.now()) {
+    const d = new Date(ts); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay());
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  }
+  rollWeek() {
+    const cur = Store.weekKey();
+    if (this.db.week === cur) return false;
+    const had = this.db.week;
+    this.db.week = cur;
+    if (!had) return false;
+    let n = 0;
+    for (const c of this.db.centers) {
+      const list = this.agentsOf(c.no).filter(a => this.db.visits[a.id]);
+      if (!list.length) continue;
+      const rows = list.map(a => this.visitRow(a));
+      const bad = list.filter(a => this.hasViolation(a.id)).length;
+      this.db.trips.push({ id: this.db.seq.trip++, center: c.no, at: Math.max(...rows.map(r => r.at)), startedAt: this.db.tripStart[c.no] || rows[0].at,
+        total: list.length, violated: bad, score: Math.round((list.length - bad) / list.length * 100), rows, partial: true });
+      list.forEach(a => delete this.db.visits[a.id]);
+      delete this.db.tripStart[c.no]; n++;
+    }
+    return n > 0;
   }
 
   load() {
@@ -67,9 +115,17 @@ class Store extends EventTarget {
   addAgent(d) {
     const id = this.db.agents.reduce((m, a) => Math.max(m, a.id), 0) + 1;
     const a = { id, agencies: [], center: '', name: '', address: '', phone: '', notes: '', rating: 50, loc: null, ...d };
-    this.db.agents.push(a); this.emit(); return a;
+    this.db.agents.push(a);
+    const merged = this.mergeDuplicates();
+    this.emit();
+    return merged ? (this.db.agents.find(x => x.center === a.center && Fmt.norm(x.name) === Fmt.norm(a.name)) || a) : a;
   }
-  updateAgent(id, patch) { Object.assign(this.agent(id), patch); this.emit(); }
+  /* يرجع true إذا دُمج الوكيل مع وكيل آخر بنفس الاسم */
+  updateAgent(id, patch) {
+    Object.assign(this.agent(id), patch);
+    const merged = this.mergeDuplicates() > 0;
+    this.emit(); return merged;
+  }
   deleteAgent(id) {
     this.db.agents = this.db.agents.filter(a => a.id !== id);
     this.db.violations = this.db.violations.filter(v => v.agentId !== id);

@@ -14,6 +14,8 @@ class FormSpec {
     'هل يتقاضى الوكيل مبالغ الحصة حسب ما مقرر للفرد الواحد (غ و ط)'
   ];
   static INVERTED = 9; // "نعم" هنا هي الإجابة السلبية
+  static MILLS = ['مطحنة العزير الاهلية', 'مطحنة الميمونه الاهلية', 'مطحنة الريان الاهلية', 'مطحنة زهرة ميسان الاهلية', 'مطحنة الفرج الاهلية',
+    'مطحنة ميسان الاهلية', 'مطحنة الشهباء الاهلية', 'مطحنة الكحلاء الاهلية', 'مطحنة درع الجنوب الاهلية', 'مطحنة نضال طالب الاهلية', 'مطحنة العمارة الحكومية'];
   static FOOD = ['الرز', 'السكر', 'معجون الطماطم', 'زيت الطعام', 'حمص', 'فاصوليا', 'عدس'];
 
   static blank(store, a) {
@@ -87,7 +89,8 @@ class VisitForm {
     const paintMills = () => {
       mills.innerHTML = f.mills.map((m, i) => `<div class="mill" data-i="${i}">
         <div class="mill-h"><strong>مطحنة ${f.mills.length > 1 ? i + 1 : ''}</strong>${f.mills.length > 1 ? `<button type="button" class="icon-btn" data-a="delmill" data-i="${i}" aria-label="حذف المطحنة">${Icons.get('trash')}</button>` : ''}</div>
-        <label class="field"><span>اسم المطحنة</span><input data-m="name" data-i="${i}" value="${esc(m.name)}"></label>
+        <label class="field"><span>اسم المطحنة</span><select data-ms data-i="${i}"><option value="">اختر المطحنة</option>${FormSpec.MILLS.map(n => `<option ${m.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__o" ${m.name && !FormSpec.MILLS.includes(m.name) ? 'selected' : ''}>أخرى (اكتب الاسم)</option></select></label>
+        <input class="mill-other" data-m="name" data-i="${i}" value="${esc(m.name)}" placeholder="اسم المطحنة" ${m.name && !FormSpec.MILLS.includes(m.name) ? '' : 'hidden'}>
         <div class="row2e"><label class="field"><span>الكمية المستلمة</span><input data-m="received" data-i="${i}" value="${esc(m.received)}" inputmode="decimal" dir="ltr"></label>
           <label class="field"><span>المتبقي</span><input data-m="remaining" data-i="${i}" value="${esc(m.remaining)}" inputmode="decimal" dir="ltr"></label></div>
         <div class="row2e"><label class="field"><span>تاريخ الإنتاج</span><input type="date" data-m="produced" data-i="${i}" value="${esc(m.produced)}" dir="ltr"></label>
@@ -105,6 +108,12 @@ class VisitForm {
       if (t.dataset.f) f[t.dataset.f] = t.value;
       else if (t.dataset.m) f.mills[+t.dataset.i][t.dataset.m] = t.value;
       else if (t.classList.contains('note')) f[t.dataset.g][+t.dataset.i].note = t.value;
+    });
+    root.addEventListener('change', e => {
+      const t = e.target; if (!t.matches('[data-ms]')) return;
+      const i = +t.dataset.i, oth = $(`.mill-other[data-i="${i}"]`, root);
+      if (t.value === '__o') { oth.hidden = false; f.mills[i].name = ''; oth.value = ''; oth.focus(); }
+      else { oth.hidden = true; f.mills[i].name = t.value; }
     });
     root.addEventListener('click', e => {
       const sb = e.target.closest('.seg-b');

@@ -98,4 +98,4 @@ class App {
   }
 }
 
-new App().start();
+window.app = new App(); window.app.start();
